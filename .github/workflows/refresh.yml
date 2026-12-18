@@ -85,6 +85,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ALERT_MODE: test
         run: python scripts/cloud_alert.py
+      - name: Audit publication
+        if: inputs.mode != 'alert-test'
+        run: python -m primer --data "$GITHUB_WORKSPACE/data" audit --company "$COMPANY"
       - name: Verify restore
         if: always()
         run: |

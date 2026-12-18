@@ -38,6 +38,9 @@ def main():
         audit=json.loads((data/'verification.json').read_text())
         if audit.get('mechanical_failures') or not audit.get('publication',{}).get('validated'):
             raise RuntimeError('Final evidence audit failed; cloud handoff blocked')
+        recovery=data/'recovery-verification.json'
+        if recovery.exists() and not json.loads(recovery.read_text()).get('passed'):
+            raise RuntimeError('Source-removal regression failed; cloud handoff blocked')
         # Research state is now frozen locally; all subsequent paid scheduled work uses cloud state.
         tag='state-bootstrap-'+str(int(time.time()))
         archive=data/'primer-state.zip'
