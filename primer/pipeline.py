@@ -135,8 +135,7 @@ def evidence_for_model(claims):
 def draft(client, company, claims, conflicts, previous):
     questions = MICROSOFT_QUESTIONS if company.casefold() in ("microsoft", "microsoft corporation", "msft") else GENERIC_QUESTIONS
     data = {"company": company, "as_of": now(), "questions": questions,
-            "evidence": evidence_for_model(claims), "contradictions": conflicts,
-            "previous_assessments": previous.get("sections", []) if previous else []}
+            "evidence": evidence_for_model(claims), "contradictions": conflicts}
     instruction = (
         "Write a concise long-horizon investor primer using ONLY the supplied evidence. No buy/sell advice. "
         "Company must exactly match the provided company string. Identity should clarify the entity or state ambiguity. "
@@ -170,7 +169,17 @@ def draft(client, company, claims, conflicts, previous):
                                 "do not imply concentration, competitive superiority or pricing power without direct evidence. "
                                 "Label any inference and distinguish issuer marketing from verified economics.",
                                 {**data, "failed_draft": primer, "audit_issues": review["issues"]}, PRIMER)
-        validate_primer(primer, claims, company)
+        try:
+            validate_primer(primer, claims, company)
+        except ValueError as exc:
+            write_json(client.trace.parent / "rejected-revision.json", {"draft": primer, "validation_error": str(exc)})
+            primer = client.request(instruction + " Correct the reviewed revision without changing its substantive caution. "
+                                    "Every number, year and product-name numeral in each prose block must occur in a quote "
+                                    "attached to that exact block. If unsupported, omit the number or use qualitative wording; "
+                                    "do not invent evidence or cite unrelated claims just to obtain a matching digit.",
+                                    {**data, "failed_draft": primer, "validation_error": str(exc),
+                                     "audit_issues": review["issues"]}, PRIMER)
+            validate_primer(primer, claims, company)
         review = client.request(
             "Audit this revised limited-coverage primer against the evidence and previous audit issues. "
             "Approve only if factual claims are supported, inferences are explicitly labeled, and missing evidence is "
