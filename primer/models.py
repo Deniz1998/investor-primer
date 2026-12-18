@@ -132,6 +132,8 @@ def validate_primer(primer, claims, company):
             raise ValueError("Missing or invalid evidence references")
         if any(by_id[i].get("superseded") for i in ids):
             raise ValueError("Superseded evidence cannot support the current primer")
+        if any(by_id[i].get('state') == 'quarantined' for i in ids):
+            raise ValueError('Semantically rejected evidence cannot support the current primer')
         supported = set()
         for i in ids:
             supported.update(n.replace(",", "") for n in numbers(by_id[i]["quote"]))

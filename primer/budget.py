@@ -18,7 +18,16 @@ class Budget:
         reservations = [json.loads(line) for line in self.journal.read_text().splitlines() if line] if self.journal.exists() else []
         completed = {e.get("reservation_id") for e in events if e.get("estimated_usd") is not None}
         unresolved = [r for r in reservations if r["id"] not in completed]
-        estimated = sum(e.get("estimated_usd") or 0 for e in events)
+        # A resumed request can create several log events for the same billable response.
+        settled = {}
+        legacy = []
+        for event in events:
+            identity = event.get('reservation_id')
+            if identity and event.get('estimated_usd') is not None:
+                settled[identity] = event['estimated_usd']
+            elif not identity:
+                legacy.append(event.get('estimated_usd') or 0)
+        estimated = sum(settled.values()) + sum(legacy)
         reserved = sum(r["usd"] for r in unresolved)
         return {"estimated_usd": round(estimated, 6), "unresolved_reserved_usd": round(reserved, 6),
                 "accounted_usd": round(estimated + reserved, 6), "api_attempts": len(events),

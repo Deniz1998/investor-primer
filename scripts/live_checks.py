@@ -46,6 +46,12 @@ def main():
                     raise ValueError('Semantic auditor omitted or duplicated cases')
                 report['checks']['semantic_audit'] = {'model': client.model, 'sample_size': len(evidence), **audit,
                     'errors': [c for c in audit['claims'] if not c['supported'] or not c['period_and_scope_correct']]}
+                for finding in audit['claims']:
+                    accepted = finding['supported'] and finding['period_and_scope_correct']
+                    store.execute('INSERT OR REPLACE INTO claim_reviews(claim_id,reviewed_at,accepted,reviewer,detail) VALUES(?,?,?,?,?)',
+                        (finding['id'], now(), int(accepted), client.model, json.dumps(finding)))
+                report['checks']['semantic_audit']['quarantined_ids'] = [c['id'] for c in audit['claims']
+                    if not c['supported'] or not c['period_and_scope_correct']]
                 report['checks']['restore'] = store.verify_restore()
             finally:
                 store.close()

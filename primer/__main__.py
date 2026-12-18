@@ -116,6 +116,8 @@ def main(argv=None):
                       "estimated_usd": sum(estimates) if all(e is not None for e in estimates) else None,
                       "note": "Estimates only. Missing rates or failed responses mean costs may be unknown. Check provider billing."}
             result["budget_guard"] = Budget(root).summary()
+            if all(e is not None for e in estimates):
+                result["estimated_usd"] = result["budget_guard"]["estimated_usd"]
         else:
             with locked(root):
                 store = Store(root)

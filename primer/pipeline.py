@@ -292,7 +292,7 @@ def run(company, root, limit=10, client=None, fetcher=fetch_document, reuse_evid
                 except Exception as exc:
                     detail["warnings"].append("Replacement discovery failed: " + str(exc))
             all_claims = store.evidence(company)
-            candidates = [c for c in all_claims if not c["superseded"] and relevant(c)]
+            candidates = [c for c in all_claims if not c["superseded"] and c['state'] != 'quarantined' and relevant(c)]
             # Bound synthesis costs; omissions are disclosed in the primer.
             candidates.sort(key=lambda c: (c["state"] != "available", c["impact"] != "high", -c["id"]))
             # Round-robin across source domains so one issuer cannot fill the synthesis window.

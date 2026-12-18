@@ -23,6 +23,10 @@ def export(data, destination):
             primer = json.loads(row['body'])
             if primer.get('demo'):
                 continue
+            rejected = {r[0] for r in db.execute('SELECT claim_id FROM claim_reviews WHERE accepted=0')}
+            referenced = set(primer['overview_claims']) | {i for section in primer['sections'] for i in section['supporting']+section['opposing']}
+            if rejected & referenced:
+                raise ValueError('Publication cites subsequently quarantined claims; rebuild before publishing')
             claims = {r['id']: dict(r) for r in db.execute('SELECT c.id,c.body,s.url,s.title FROM claims c JOIN documents d ON c.document_id=d.id JOIN sources s ON d.source_id=s.id WHERE s.company=?', (row['company'],))}
             from hashlib import sha256
             slug = sha256(row['company'].casefold().encode()).hexdigest()[:12]
@@ -49,6 +53,12 @@ def export(data, destination):
             content += '<h2>Coverage gaps</h2><ul>' + ''.join('<li>'+esc(x)+'</li>' for x in primer['coverage_gaps']) + '</ul>'
             changes = primer.get('changes', {})
             content += '<h2>Changes in this publication</h2><p>' + str(len(changes.get('new_claims', []))) + ' new evidence items; ' + str(len(changes.get('changed_sections', []))) + ' changed assessments.</p>'
+            for change in changes.get('new_claims', [])[:10]:
+                if change['id'] in claims:
+                    all_ids.add(change['id'])
+                    content += '<p>'+esc(change['statement'])+' '+refs([change['id']])+'<br><small>Why it matters: '+esc(change['why_it_matters'])+'</small></p>'
+            if changes.get('removed_or_superseded_ids'):
+                content += '<p>'+str(len(changes['removed_or_superseded_ids']))+' previous references were removed from the synthesis or superseded. Historical versions remain in the private evidence ledger.</p>'
             content += '<h2>Source references</h2><p>Original documents are linked below. Raw snapshots and internal logs remain private.</p><ol>'
             for identity in sorted(all_ids):
                 if identity not in claims:

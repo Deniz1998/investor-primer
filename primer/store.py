@@ -46,6 +46,10 @@ CREATE TABLE IF NOT EXISTS primers (
  id INTEGER PRIMARY KEY, company TEXT NOT NULL, created_at TEXT NOT NULL,
  fingerprint TEXT NOT NULL, body TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS claim_reviews (
+ claim_id INTEGER PRIMARY KEY REFERENCES claims(id), reviewed_at TEXT NOT NULL,
+ accepted INTEGER NOT NULL, reviewer TEXT NOT NULL, detail TEXT NOT NULL
+);
 """
 
 
@@ -116,6 +120,11 @@ class Store:
                 item["state"] = "superseded"
             elif item["state"] == "available" and (datetime.now(timezone.utc) - datetime.fromisoformat(item["checked_at"] or item["fetched_at"])).days > 7:
                 item["state"] = "stale"
+            review = self.rows('SELECT * FROM claim_reviews WHERE claim_id=?', (item['id'],))
+            if review:
+                item['semantic_review'] = review[0]
+                if not review[0]['accepted']:
+                    item['state'] = 'quarantined'
             result.append(item)
         return result
 
@@ -128,8 +137,8 @@ class Store:
         with sqlite3.connect(str(destination)) as target:
             self.db.backup(target)
         tables = {}
-        for table in ("sources", "documents", "claims", "runs", "primers"):
-            tables[table] = self.rows("SELECT * FROM " + table + " ORDER BY id")
+        for table in ("sources", "documents", "claims", "runs", "primers", "claim_reviews"):
+            tables[table] = self.rows("SELECT * FROM " + table + " ORDER BY " + ('claim_id' if table == 'claim_reviews' else 'id'))
         write_json(self.root / "export.json", {"schema_version": 1, "tables": tables})
         return destination
 
@@ -148,7 +157,7 @@ class Store:
                     cols = list(row)
                     target.execute("INSERT INTO " + table + " (" + ",".join(cols) + ") VALUES (" +
                                    ",".join("?" for _ in cols) + ")", list(row.values()))
-                actual = [dict(r) for r in target.execute("SELECT * FROM " + table + " ORDER BY id")]
+                actual = [dict(r) for r in target.execute("SELECT * FROM " + table + " ORDER BY " + ('claim_id' if table == 'claim_reviews' else 'id'))]
                 if actual != rows:
                     raise ValueError("Restore mismatch in " + table)
                 counts[table] = len(rows)

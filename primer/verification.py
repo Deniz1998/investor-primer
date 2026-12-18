@@ -35,6 +35,7 @@ def audit(root, company):
         report = {'at': now(), 'company': company, 'claim_count': len(claims),
                   'mechanical_failures': failures, 'publication': publication,
                   'domains_with_claims': domains, 'budget': Budget(root).summary(),
+                  'quarantined_claim_ids': [c['id'] for c in claims if c['state'] == 'quarantined'],
                   'limits': ['Mechanical support is not semantic entailment.',
                              'Domain diversity is not proof of independent origin.',
                              'Human reference answers and personal report remain candidate-authored.']}

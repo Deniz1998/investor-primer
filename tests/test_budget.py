@@ -27,6 +27,12 @@ class BudgetTests(unittest.TestCase):
             (Path(root) / 'api-events.jsonl').write_text('{"estimated_usd": 2.5}\n')
             self.assertEqual(Budget(root).summary()['estimated_usd'], 2.5)
 
+    def test_resumed_billable_response_not_double_counted(self):
+        with tempfile.TemporaryDirectory() as root:
+            event = json.dumps({'reservation_id': 'same', 'estimated_usd': .5})+'\n'
+            (Path(root)/'api-events.jsonl').write_text(event+event)
+            self.assertEqual(Budget(root).summary()['estimated_usd'], .5)
+
     def test_cached_and_write_costs_not_double_counted(self):
         with patch.dict(os.environ, {'INPUT_USD_PER_MILLION': '8', 'OUTPUT_USD_PER_MILLION': '40',
                                    'SEARCH_USD_PER_CALL': '.01', 'CACHED_INPUT_USD_PER_MILLION': '.4',

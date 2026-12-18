@@ -47,6 +47,10 @@ def render(store, company):
     sources = store.sources(company)
     runs = store.rows("SELECT * FROM runs WHERE company=? ORDER BY id DESC LIMIT 10", (company,))
     content = []
+    if primer:
+        cited = set(primer['overview_claims']) | {i for section in primer['sections'] for i in section['supporting']+section['opposing']}
+        if any(c['id'] in cited and c['state'] == 'quarantined' for c in claims):
+            content.append('<div class="banner"><strong>Review required:</strong> a later audit quarantined evidence used in this publication. Do not rely on it until the report is rebuilt.</div>')
     if primer and primer.get("demo"):
         content.append('<div class="banner"><strong>SYNTHETIC DEMO — NOT INVESTMENT RESEARCH.</strong> '
                        'All evidence and assessments below are fictional test fixtures. No live sources or models were used.</div>')
