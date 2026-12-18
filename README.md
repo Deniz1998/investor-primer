@@ -26,9 +26,14 @@ python3 -m primer audit --company Microsoft
 python3 -m primer human-packet --company Microsoft
 python3 -m primer score-human --packet /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/data/human-evaluation-packet.json
 python3 -m primer costs
+python3 scripts/status_report.py
 ```
 
 The packet command refuses to overwrite an existing packet. The public site omits raw passages to avoid redistributing full source documents; use the private local evidence ledger for detailed audit.
+
+`scripts/status_report.py` reads progress without making API calls or taking the research writer lock. It distinguishes pending stages, failed stages and completed checks. An accepted report can subsequently be withheld if semantic review quarantines a cited claim; the public export then displays a correction notice until a replacement passes review.
+
+For independently labeled disagreements, run `python3 -m primer disagreement-packet --company Microsoft`, inspect the original passages and fill in your decisions, then run `python3 -m primer score-disagreement --packet /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/data/human-disagreement-packet.json`. Labels are required; the application will not supply your answers.
 
 A three-hour-scope, evidence-first research application. Python standard library only; no package installation required. Developed and tested on macOS with Python 3.9; the supplied cloud workflow uses Python 3.12 on Linux. Windows is not supported because locking uses `fcntl`.
 
