@@ -20,7 +20,7 @@ def parser():
     result = argparse.ArgumentParser(description="Evidence-first investor primer. Demo data is explicitly synthetic.")
     result.add_argument("--data", default=str(Path(__file__).resolve().parent.parent / "data"), help="Data directory")
     commands = result.add_subparsers(dest="command", required=True)
-    for command in ("run", "demo", "render", "status", "audit", "human-packet"):
+    for command in ("run", "demo", "render", "status", "audit", "human-packet", "disagreement-packet"):
         sub = commands.add_parser(command)
         sub.add_argument("--company", default="Microsoft")
         if command == "run":
@@ -40,6 +40,8 @@ def parser():
     commands.add_parser("costs")
     score = commands.add_parser("score-human")
     score.add_argument("--packet", required=True)
+    disagreement_score = commands.add_parser("score-disagreement")
+    disagreement_score.add_argument("--packet", required=True)
     research_parser = commands.add_parser("research")
     research_parser.add_argument("--company", default="Microsoft")
     research_parser.add_argument("--focus", required=True)
@@ -88,13 +90,17 @@ def main(argv=None):
             return 0
         elif args.command == "evaluate":
             result = evaluate(Path(args.cases).expanduser().resolve(), root / "evaluation.json")
-        elif args.command in ("audit", "human-packet", "score-human"):
-            from .verification import audit, human_packet, score_human_packet
+        elif args.command in ("audit", "human-packet", "score-human", "disagreement-packet", "score-disagreement"):
+            from .verification import audit, human_packet, score_human_packet, disagreement_packet, score_disagreement
             with locked(root):
                 if args.command == "audit":
                     result = audit(root, args.company)
                 elif args.command == "human-packet":
                     result = human_packet(root, args.company)
+                elif args.command == "disagreement-packet":
+                    result = disagreement_packet(root,args.company)
+                elif args.command == "score-disagreement":
+                    result = score_disagreement(root,args.packet)
                 else:
                     result = score_human_packet(root, args.packet)
         elif args.command == "injection-check":

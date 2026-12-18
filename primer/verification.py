@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .budget import Budget
-from .models import validate_claim, validate_primer, trust, relevant
+from .models import validate_claim, validate_primer, trust, relevant, contradictions
 from .store import Store, now, write_json
 
 
@@ -98,6 +98,67 @@ def score_human_packet(root, path):
                   'relevance_accuracy': sum(r['inclusion_correct'] for r in results)/len(results),
                   'errors': [r for r in results if not r['trust_correct'] or not r['inclusion_correct']], 'results': results}
         write_json(Path(root) / 'human-evaluation-results.json', report)
+        return report
+    finally:
+        store.close()
+
+
+def disagreement_packet(root, company):
+    store=Store(root)
+    try:
+        claims=[c for c in store.evidence(company) if c.get('value') and not c['superseded']]
+        groups={}
+        for claim in claims:
+            groups.setdefault(claim['metric'].strip().lower(),[]).append(claim)
+        pairs=[]
+        for group in groups.values():
+            for a in group:
+                b=next((c for c in group if c['source_id'] != a['source_id'] and c['value'] != a['value']),None)
+                if b and not any({a['id'],b['id']}==set(p) for p in pairs):
+                    pairs.append([a['id'],b['id']])
+                    break
+            if len(pairs)>=6:
+                break
+        if not pairs:
+            raise ValueError('No suitable numerical claim pairs; add independent cases instead of inventing conflicts')
+        by_id={c['id']:c for c in claims}
+        fields=('id','statement','quote','url','metric','value','unit','period','scope')
+        packet={'company':company,'created_at':now(),'label_provenance':'UNLABELED — candidate must inspect sources',
+                'instructions':'Decide whether each pair really conflicts after checking period, units, scope and revision dates. Set your_conflict to true/false. If it conflicts, set your_preferred to a claim ID or null for unresolved. Explain your reasoning in your own words.',
+                'cases':[{'claim_ids':pair,'claims':[{k:by_id[i][k] for k in fields} for i in pair],
+                          'your_conflict':None,'your_preferred':None,'your_rationale':None} for pair in pairs]}
+        path=Path(root)/'human-disagreement-packet.json'
+        if path.exists():
+            raise ValueError('Disagreement packet exists; refusing to overwrite your work')
+        write_json(path,packet)
+        return {'path':str(path),'cases':len(pairs),'labeled':False}
+    finally:
+        store.close()
+
+
+def score_disagreement(root,path):
+    packet=json.loads(Path(path).read_text())
+    store=Store(root)
+    try:
+        by_id={c['id']:c for c in store.evidence(packet['company'])}
+        results=[]
+        for case in packet['cases']:
+            if type(case.get('your_conflict')) is not bool or not case.get('your_rationale'):
+                raise ValueError('Every disagreement case needs your independent decision and rationale')
+            if case['your_preferred'] is not None and case['your_preferred'] not in case['claim_ids']:
+                raise ValueError('Preferred claim must belong to this pair')
+            if not case['your_conflict'] and case['your_preferred'] is not None:
+                raise ValueError('Non-conflicting claims do not need a preferred claim')
+            detected=contradictions([by_id[i] for i in case['claim_ids']])
+            actual={'conflict':bool(detected),'preferred':detected[0]['preferred'] if detected else None}
+            expected={'conflict':case['your_conflict'],'preferred':case['your_preferred']}
+            results.append({'claim_ids':case['claim_ids'],'expected':expected,'actual':actual,'passed':actual==expected})
+        if not results:
+            raise ValueError('No disagreement cases')
+        report={'at':now(),'scope':'Candidate-labeled numeric disagreement decisions.',
+                'accuracy':sum(r['passed'] for r in results)/len(results),'cases':len(results),
+                'errors':[r for r in results if not r['passed']],'results':results}
+        write_json(Path(root)/'human-disagreement-results.json',report)
         return report
     finally:
         store.close()

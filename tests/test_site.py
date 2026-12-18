@@ -25,3 +25,17 @@ class SiteTests(unittest.TestCase):
             self.assertNotIn('api-events', content)
             self.assertNotIn('snapshot', content.replace('snapshots', ''))
             self.assertIn('Source references', content)
+
+    def test_quarantined_report_replaced_with_notice(self):
+        with tempfile.TemporaryDirectory() as root,tempfile.TemporaryDirectory() as output:
+            demo('Example',root)
+            store=Store(root)
+            primer=store.latest('Example')
+            primer['demo']=False
+            store.execute('UPDATE primers SET body=?',(json.dumps(primer),))
+            store.execute('INSERT INTO claim_reviews VALUES(?,?,?,?,?)',(primer['overview_claims'][0],'2026-12-18',0,'test','date ambiguity'))
+            store.close()
+            export(root,output)
+            report=next(Path(output).glob('company-*.html')).read_text()
+            self.assertIn('temporarily withheld',report)
+            self.assertNotIn(primer['overview'],report)

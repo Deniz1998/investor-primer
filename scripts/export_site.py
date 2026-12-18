@@ -25,13 +25,16 @@ def export(data, destination):
                 continue
             rejected = {r[0] for r in db.execute('SELECT claim_id FROM claim_reviews WHERE accepted=0')}
             referenced = set(primer['overview_claims']) | {i for section in primer['sections'] for i in section['supporting']+section['opposing']}
-            if rejected & referenced:
-                raise ValueError('Publication cites subsequently quarantined claims; rebuild before publishing')
+            withheld = bool(rejected & referenced)
             claims = {r['id']: dict(r) for r in db.execute('SELECT c.id,c.body,s.url,s.title FROM claims c JOIN documents d ON c.document_id=d.id JOIN sources s ON d.source_id=s.id WHERE s.company=?', (row['company'],))}
             from hashlib import sha256
             slug = sha256(row['company'].casefold().encode()).hexdigest()[:12]
             filename = 'company-' + slug + '.html'
             links.append((row['company'], filename))
+            if withheld:
+                message='<h1>'+esc(row['company'])+'</h1><div class="notice">Report temporarily withheld: a later evidence audit identified a claim requiring correction. Historical evidence is preserved privately. A replacement must pass citation, numerical and model review before publication.</div>'
+                (destination/filename).write_text(page(row['company'],message),encoding='utf-8')
+                continue
 
             def refs(ids):
                 return ' '.join('<a class="cite" href="#source-' + str(i) + '">[' + str(i) + ']</a>' for i in ids if i in claims)
