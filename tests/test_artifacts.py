@@ -15,7 +15,7 @@ class ArtifactTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.env = patch.dict(os.environ, {"GITHUB_REPOSITORY": "test/private", "GITHUB_WORKSPACE": self.tmp.name,
-                                          "ALLOW_EMPTY_STATE": "false"})
+                                          "ALLOW_EMPTY_STATE": "false", "BOOTSTRAP_RELEASE_TAG": ""})
         self.env.start()
 
     def tearDown(self):
