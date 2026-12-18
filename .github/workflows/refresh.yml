@@ -17,6 +17,7 @@ on:
           - refresh
           - validate
           - alert-test
+          - publish
   schedule:
     - cron: '17 */6 * * *'
 
@@ -54,6 +55,8 @@ jobs:
       MAX_SEARCH_CALLS: '4'
       HTTP_TIMEOUT_SECONDS: '600'
       ALLOW_EMPTY_STATE: ${{ vars.ALLOW_EMPTY_STATE }}
+      BOOTSTRAP_RELEASE_TAG: ${{ vars.BOOTSTRAP_RELEASE_TAG }}
+      REPORT_REPOSITORY: ${{ vars.REPORT_REPOSITORY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -68,11 +71,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/restore_artifact.py
       - name: Validate live configuration
-        if: inputs.mode != 'validate' && inputs.mode != 'alert-test'
+        if: inputs.mode != 'validate' && inputs.mode != 'alert-test' && inputs.mode != 'publish'
         run: |
           python -c 'import os; required=("OPENAI_API_KEY","OPENAI_MODEL"); missing=[k for k in required if not os.getenv(k)]; assert not missing, "Missing configuration: " + ", ".join(missing)'
       - name: Refresh
-        if: inputs.mode != 'validate' && inputs.mode != 'alert-test'
+        if: inputs.mode != 'validate' && inputs.mode != 'alert-test' && inputs.mode != 'publish'
         run: python -m primer --data "$GITHUB_WORKSPACE/data" run --company "$COMPANY" --limit 8
       - name: Alert delivery test
         if: inputs.mode == 'alert-test'
@@ -91,7 +94,13 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: primer-state
-          path: data/
+          path: |
+            data/*.sqlite
+            data/*.json
+            data/*.jsonl
+            data/snapshots/
+            data/discovery/
+            data/requests/
           retention-days: 30
           if-no-files-found: warn
       - name: Retain readable reports
@@ -102,6 +111,11 @@ jobs:
           path: data/public/
           retention-days: 30
           if-no-files-found: warn
+      - name: Publish sanitized reports
+        if: always() && inputs.mode != 'alert-test' && vars.REPORT_REPOSITORY != '' && hashFiles('data/evidence.sqlite') != ''
+        env:
+          REPORT_DEPLOY_KEY: ${{ secrets.REPORT_DEPLOY_KEY }}
+        run: python scripts/publish_site.py
       - name: Alert on workflow failure
         if: failure()
         env:

@@ -3,10 +3,11 @@ import os
 import time
 import urllib.error
 import urllib.request
+import http.client
 from pathlib import Path
 
 from .models import validate_schema
-from .store import now
+from .store import now, digest, write_json
 from .budget import Budget, estimated_cost
 
 
@@ -32,7 +33,7 @@ class OpenAIClient:
     def request(self, instruction, data, schema=None, search=False):
         if self.calls >= self.max_calls:
             raise RuntimeError("Per-run API call limit reached")
-        payload = {"model": self.model, "store": False,
+        payload = {"model": self.model, "store": False, "background": True,
                    "max_output_tokens": int(os.environ.get("MAX_OUTPUT_TOKENS", "6000")),
                    "instructions": BOUNDARY + instruction,
                    "input": json.dumps(data, ensure_ascii=False)}
@@ -43,7 +44,6 @@ class OpenAIClient:
         if len(payload["input"].encode("utf-8")) > 220000:
             raise ValueError("Request exceeds bounded input size; narrow evidence rather than silently truncate")
         if search:
-            payload["background"] = True
             payload["tools"] = [{"type": "web_search"}]
             payload["tool_choice"] = "required"
             payload["max_tool_calls"] = int(os.environ.get("MAX_SEARCH_CALLS", "6"))
@@ -51,36 +51,66 @@ class OpenAIClient:
         if schema:
             payload["text"] = {"format": {"type": "json_schema", "name": "result", "strict": True, "schema": schema}}
         # No automatic retries for ambiguous POST failures: avoid accidental duplicate spend.
+        fingerprint_payload = dict(payload)
+        fingerprint_data = dict(data)
+        if isinstance(fingerprint_data.get('as_of'), str):
+            # Reuse/resume identical same-day research, but refresh discovery on a new day.
+            fingerprint_data['as_of'] = fingerprint_data['as_of'][:10]
+        fingerprint_payload['input'] = json.dumps(fingerprint_data, sort_keys=True)
+        fingerprint = digest(json.dumps(fingerprint_payload, sort_keys=True))
+        checkpoint = self.trace.parent / "requests" / (fingerprint + ".json")
+        saved = json.loads(checkpoint.read_text()) if checkpoint.exists() else None
+        if saved and saved.get("status") == "completed":
+            if schema:
+                validate_schema(saved["parsed"], schema)
+                return saved["parsed"]
+            return saved["result"]
         self.calls += 1
         start = time.monotonic()
         event = {"at": now(), "model": self.model, "search_enabled": search,
                  "allowed_tools": ["web_search"] if search else [], "status": "failed"}
-        event["reservation_id"] = self.budget.reserve()
+        event["reservation_id"] = saved["reservation_id"] if saved else self.budget.reserve()
+        event["request_fingerprint"] = fingerprint
         event["reasoning_effort"] = effort
         try:
             request = urllib.request.Request("https://api.openai.com/v1/responses",
                 data=json.dumps(payload).encode(), headers={"Authorization": "Bearer " + self.key,
                                                            "Content-Type": "application/json"})
             try:
-                with urllib.request.urlopen(request, timeout=int(os.environ.get("HTTP_TIMEOUT_SECONDS", "480"))) as response:
-                    result = json.load(response)
+                if saved:
+                    result = {"id": saved["id"], "status": "in_progress"}
+                else:
+                    with urllib.request.urlopen(request, timeout=int(os.environ.get("HTTP_TIMEOUT_SECONDS", "480"))) as response:
+                        result = json.load(response)
                 if payload.get("background"):
                     event["response_id"] = result.get("id")
-                    from .store import write_json
+                    if result.get("id"):
+                        write_json(checkpoint, {"id": result["id"], "status": "pending",
+                                               "reservation_id": event["reservation_id"], "at": now()})
                     write_json(self.trace.parent / "pending-response.json", {
                         "id": result.get("id"), "reservation_id": event["reservation_id"], "at": now()})
-                    deadline = time.monotonic() + 600
+                    deadline = time.monotonic() + 900
+                    poll_failures = 0
                     while result.get("status") in ("queued", "in_progress"):
                         if time.monotonic() > deadline:
                             raise TimeoutError("Background response still pending; inspect saved response ID before retrying")
                         time.sleep(3)
                         poll = urllib.request.Request("https://api.openai.com/v1/responses/" + result["id"],
                             headers={"Authorization": "Bearer " + self.key})
-                        with urllib.request.urlopen(poll, timeout=60) as response:
-                            result = json.load(response)
+                        try:
+                            with urllib.request.urlopen(poll, timeout=60) as response:
+                                result = json.load(response)
+                            poll_failures = 0
+                        except (urllib.error.URLError, http.client.RemoteDisconnected, TimeoutError) as exc:
+                            if isinstance(exc, urllib.error.HTTPError) and exc.code not in (429, 500, 502, 503, 504):
+                                raise
+                            poll_failures += 1
+                            if poll_failures >= 8:
+                                raise RuntimeError("Polling interrupted; response ID retained for safe resume") from None
+                            time.sleep(min(2 ** poll_failures, 20))
             except urllib.error.HTTPError as exc:
                 # Do not persist response bodies: they can echo request content.
-                if exc.code in (400, 401, 403, 404, 429):
+                if exc.code in (400, 401, 403, 404, 429) and not event.get("response_id"):
                     event["estimated_usd"] = 0
                 raise RuntimeError("OpenAI HTTP " + str(exc.code) + "; check model access, quota and configuration") from None
             usage = result.get("usage", {})
@@ -99,8 +129,15 @@ class OpenAIClient:
                 parsed = json.loads(text)
                 validate_schema(parsed, schema)
                 event["status"] = "completed"
+                write_json(checkpoint, {"id": result.get("id"), "status": "completed", "parsed": parsed,
+                                       "reservation_id": event["reservation_id"]})
                 return parsed
             event["status"] = "completed"
+            # Never persist reasoning output. Discovery needs only final messages and source annotations.
+            clean = {"id": result.get("id"), "status": result.get("status"), "output": [
+                item for item in result.get("output", []) if item.get("type") in ("message", "web_search_call")]}
+            write_json(checkpoint, {"id": result.get("id"), "status": "completed", "result": clean,
+                                   "reservation_id": event["reservation_id"]})
             return result
         except Exception as exc:
             event["error_type"] = type(exc).__name__

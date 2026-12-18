@@ -1,5 +1,35 @@
 # Fieldnotes — investor primer prototype
 
+## Live implementation update — December 18, 2026
+
+The original prototype notes below describe the first implementation and are superseded by this section where they differ.
+
+- A non-synthetic Microsoft primer has passed numerical/citation validation and a separate model review. It explicitly discloses remaining coverage gaps; model approval is not independent human verification.
+- Public report-only site: `https://deniz1998.github.io/investor-primer-site/`. The private application repository is `Deniz1998/investor-primer`; the public site repository contains generated HTML and source links only.
+- All live model requests now use background execution with saved response IDs, bounded GET polling retries, same-day request fingerprints and completed-result caching. Ambiguous POST failures are never automatically repeated. Background mode temporarily retains public research inputs at the provider even with `store=false`.
+- The selected model is configurable; the live research baseline was upgraded from GPT-5.4 mini to GPT-6.3 Astra with high reasoning effort. Costs, failures and settings remain in private API-event logs. No assertion is made that a stronger model guarantees correctness.
+- The budget guard accounts for completed estimated usage plus unresolved reservations, holding back a configured demonstration reserve. Provider billing remains authoritative; previous failed requests may have unknown actual cost.
+- Deep runs can read up to 24 documents, select sources against explicit questions, and synthesize up to 110 claims round-robin across domains. Domain diversity does not establish independent origin. Long documents use verbatim topic-relevant windows rather than only the opening text.
+- `research --focus` closes a particular evidence gap without restarting collection; `run --reuse-evidence` builds from retained claims without discovery or fetching.
+- `audit`, `human-packet`, and `score-human` provide mechanical verification and candidate-label workflows. Unlabeled answers are rejected, not silently fabricated. The candidate must still supply independent disagreement cases and write the personal report.
+- Cloud failure alerts can create an assigned issue in the private GitHub repository without a webhook. Issue creation is verified separately from receipt of email/push notifications.
+- Cloud bootstrap uses a private release archive with an explicit file allowlist, followed by persistent workflow artifacts. Report publishing uses a deploy key scoped only to the public report repository. No credentials are included in research state artifacts.
+- See `/Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/docs/requirements.md` and `/Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/docs/personal-report-guide.md` for acceptance evidence and candidate-authored work.
+
+Useful live commands:
+
+```sh
+cd /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer
+python3 -m primer run --company Microsoft --reuse-evidence
+python3 -m primer research --company Microsoft --focus 'Independent evidence about customer concentration and competitive threats' --limit 8
+python3 -m primer audit --company Microsoft
+python3 -m primer human-packet --company Microsoft
+python3 -m primer score-human --packet /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/data/human-evaluation-packet.json
+python3 -m primer costs
+```
+
+The packet command refuses to overwrite an existing packet. The public site omits raw passages to avoid redistributing full source documents; use the private local evidence ledger for detailed audit.
+
 A three-hour-scope, evidence-first research application. Python standard library only; no package installation required. Developed and tested on macOS with Python 3.9; the supplied cloud workflow uses Python 3.12 on Linux. Windows is not supported because locking uses `fcntl`.
 
 **Important:** the included demo is synthetic. It is not Microsoft research. A live run requires an OpenAI key and an explicitly selected compatible model. No cloud deployment or real-model evaluation is implied by local tests.

@@ -20,7 +20,7 @@ def parser():
     result = argparse.ArgumentParser(description="Evidence-first investor primer. Demo data is explicitly synthetic.")
     result.add_argument("--data", default=str(Path(__file__).resolve().parent.parent / "data"), help="Data directory")
     commands = result.add_subparsers(dest="command", required=True)
-    for command in ("run", "demo", "render", "status"):
+    for command in ("run", "demo", "render", "status", "audit", "human-packet"):
         sub = commands.add_parser(command)
         sub.add_argument("--company", default="Microsoft")
         if command == "run":
@@ -38,6 +38,12 @@ def parser():
     commands.add_parser("injection-check")
     commands.add_parser("alert-test")
     commands.add_parser("costs")
+    score = commands.add_parser("score-human")
+    score.add_argument("--packet", required=True)
+    research_parser = commands.add_parser("research")
+    research_parser.add_argument("--company", default="Microsoft")
+    research_parser.add_argument("--focus", required=True)
+    research_parser.add_argument("--limit", type=int, default=8)
     return result
 
 
@@ -61,6 +67,9 @@ def main(argv=None):
         load_env()
         if args.command == "run":
             result = run(args.company, root, args.limit, reuse_evidence=args.reuse_evidence, deep=args.deep)
+        elif args.command == "research":
+            from .research import research
+            result = research(root, args.company, args.focus, args.limit)
         elif args.command == "demo":
             result = demo(args.company, root)
         elif args.command == "serve":
@@ -79,6 +88,15 @@ def main(argv=None):
             return 0
         elif args.command == "evaluate":
             result = evaluate(Path(args.cases).expanduser().resolve(), root / "evaluation.json")
+        elif args.command in ("audit", "human-packet", "score-human"):
+            from .verification import audit, human_packet, score_human_packet
+            with locked(root):
+                if args.command == "audit":
+                    result = audit(root, args.company)
+                elif args.command == "human-packet":
+                    result = human_packet(root, args.company)
+                else:
+                    result = score_human_packet(root, args.packet)
         elif args.command == "injection-check":
             with locked(root):
                 result = injection_check(OpenAIClient(root))
