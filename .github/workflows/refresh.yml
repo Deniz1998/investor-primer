@@ -1,0 +1,111 @@
+name: Refresh investor primer
+
+on:
+  workflow_dispatch:
+    inputs:
+      company:
+        description: Company name
+        required: true
+        default: Microsoft
+        type: string
+      mode:
+        description: Operation
+        required: true
+        default: refresh
+        type: choice
+        options:
+          - refresh
+          - validate
+          - alert-test
+  schedule:
+    - cron: '17 */6 * * *'
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: investor-primer-state
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.event_name == 'workflow_dispatch' || vars.LIVE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      COMPANY: ${{ inputs.company || vars.COMPANY || 'Microsoft' }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+      ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+      HEARTBEAT_URL: ${{ secrets.HEARTBEAT_URL }}
+      INPUT_USD_PER_MILLION: ${{ vars.INPUT_USD_PER_MILLION }}
+      OUTPUT_USD_PER_MILLION: ${{ vars.OUTPUT_USD_PER_MILLION }}
+      SEARCH_USD_PER_CALL: ${{ vars.SEARCH_USD_PER_CALL }}
+      CACHED_INPUT_USD_PER_MILLION: ${{ vars.CACHED_INPUT_USD_PER_MILLION }}
+      CACHE_WRITE_USD_PER_MILLION: ${{ vars.CACHE_WRITE_USD_PER_MILLION }}
+      MAX_API_CALLS: '14'
+      MAX_OUTPUT_TOKENS: '12000'
+      REASONING_EFFORT: high
+      PROJECT_BUDGET_USD: '100'
+      BUDGET_RESERVE_USD: '20'
+      REQUEST_RESERVE_USD: '6'
+      MAX_SEARCH_CALLS: '4'
+      HTTP_TIMEOUT_SECONDS: '600'
+      ALLOW_EMPTY_STATE: ${{ vars.ALLOW_EMPTY_STATE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test
+        run: python -m unittest discover -s tests -v
+      - name: Restore last retained state
+        id: restore
+        if: inputs.mode != 'alert-test'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/restore_artifact.py
+      - name: Validate live configuration
+        if: inputs.mode != 'validate' && inputs.mode != 'alert-test'
+        run: |
+          python -c 'import os; required=("OPENAI_API_KEY","OPENAI_MODEL"); missing=[k for k in required if not os.getenv(k)]; assert not missing, "Missing configuration: " + ", ".join(missing)'
+      - name: Refresh
+        if: inputs.mode != 'validate' && inputs.mode != 'alert-test'
+        run: python -m primer --data "$GITHUB_WORKSPACE/data" run --company "$COMPANY" --limit 8
+      - name: Alert delivery test
+        if: inputs.mode == 'alert-test'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALERT_MODE: test
+        run: python scripts/cloud_alert.py
+      - name: Verify restore
+        if: always()
+        run: |
+          if [ -f "$GITHUB_WORKSPACE/data/evidence.sqlite" ]; then
+            python -m primer --data "$GITHUB_WORKSPACE/data" restore-check
+          fi
+      - name: Retain state and snapshots
+        if: always() && steps.restore.outcome == 'success' && hashFiles('data/evidence.sqlite') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: primer-state
+          path: data/
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Retain readable reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: primer-reports
+          path: data/public/
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Alert on workflow failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/cloud_alert.py
+          python -c 'import os; from primer.network import notify; notify(os.getenv("ALERT_WEBHOOK_URL"), "Investor primer workflow failed. Check GitHub Actions logs.")'

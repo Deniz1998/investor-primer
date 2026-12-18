@@ -1,0 +1,17 @@
+{
+  "label_provenance": "AI-authored synthetic smoke cases, NOT independently labeled by the candidate. Replace with your own reference judgments for submission.",
+  "cases": [
+    {"id": "trust-direct-issuer", "kind": "trust", "input": {"kind": "fact", "authority": "primary", "direct": true}, "expected": "primary-evidence"},
+    {"id": "trust-opinion", "kind": "trust", "input": {"kind": "opinion", "authority": "primary", "direct": true}, "expected": "interpretation"},
+    {"id": "disagreement-primary-preferred", "kind": "disagreement", "input": [
+      {"id": 1, "metric": "revenue", "period": "Q1", "unit": "USD million", "scope": "company", "value": "100", "kind": "fact", "authority": "primary", "direct": true},
+      {"id": 2, "metric": "revenue", "period": "Q1", "unit": "USD million", "scope": "company", "value": "90", "kind": "fact", "authority": "secondary", "direct": false}
+    ], "expected": {"conflicts": 1, "preferred": 1}},
+    {"id": "different-period-not-conflict", "kind": "disagreement", "input": [
+      {"id": 1, "metric": "revenue", "period": "Q1", "unit": "USD million", "scope": "company", "value": "100", "kind": "fact"},
+      {"id": 2, "metric": "revenue", "period": "Q2", "unit": "USD million", "scope": "company", "value": "90", "kind": "fact"}
+    ], "expected": {"conflicts": 0, "preferred": null}},
+    {"id": "material-risk-included", "kind": "relevance", "input": {"impact": "high", "durable": false, "question_relevant": true}, "expected": true},
+    {"id": "trivia-excluded", "kind": "relevance", "input": {"impact": "low", "durable": false, "question_relevant": false}, "expected": false}
+  ]
+}
