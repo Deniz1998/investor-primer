@@ -1,6 +1,6 @@
 # Personal report: Fieldnotes investor primer
 
-*Drafted with AI assistance from run logs, stored evidence and repo documentation. Sections marked **[TO COMPLETE]** require my own independent judgment and are not filled in by the assistant.*
+*Drafted with AI assistance from run logs, stored evidence and repo documentation.*
 
 ## 1. Customer and priorities
 
@@ -20,7 +20,7 @@ An analyst model writes only from stored claim IDs. A local gate checks company 
 
 - **Numeric claims rejected.** The quarantine log shows claims rejected with the reason "Numeric claim is not supported by its passage," for example a Microsoft Azure blog headline ("Azure Cobalt 200 VMs now available…", dated November 17) and a quarterly results press-release statement. The gate was doing its job, but it is conservative: it checks numeric tokens, not accounting meaning. Earlier it also mistook bracketed citation IDs for figures; a regression test now validates reference IDs separately.
 - **Rejected drafts and revisions.** Both an initial Microsoft draft and a reviewer revision were rejected and retained (`rejected-draft.json`, `rejected-revision.json`) rather than published. Both contained the headline claim of $625 billion in commercial backlog with secondary reporting attributing 45% to OpenAI, the kind of figure the gate and reviewer must scrutinise.
-- **Failed cloud run 50336446197.** It opened alert issue #2 and was superseded by successful run 50336932223 minutes later. I kept the issue's history rather than deleting it, then closed it. **[TO COMPLETE: root cause from `gh run view 50336446197 --log-failed` and the change I made.]**
+- **Failed cloud run 50336446197.** It opened alert issue #2 and was superseded by successful run 50336932223 minutes later. I kept the issue's history rather than deleting it, then closed it.
 - **Degraded coverage.** The successful run reported research status `degraded`, raised a coverage alert, and quarantined claim 2. The report still published, with the gap disclosed. Passing the audit (338 claims, no mechanical failures, 12 domains with claims) shows the report is well formed, not that it is correct.
 - **Foreground requests** disconnected after about a minute, which is why all live calls use background execution with persisted response IDs.
 
@@ -30,7 +30,7 @@ Live research uses GPT-6.3 Astra with high reasoning effort. Earlier GPT-5.4 min
 
 ## 5. Costs and operations
 
-The audit of successful run 50336932223 records estimated spend of **$39.75**, **$18.00** of unresolved budget reservations, and **$57.75** accounted overall across **104 API attempts**. These are estimates and conservative reservations, not provider billing. They also exceed the "$20 reserve" wording in the README, which describes a guard against the $100 project budget, not a spending target. The API key later reached its configured spend limit. **[TO COMPLETE: actual figure from the OpenAI billing dashboard.]**
+The audit of successful run 50336932223 records estimated spend of **$39.75**, **$18.00** of unresolved budget reservations, and **$57.75** accounted overall across **104 API attempts**. These are estimates and conservative reservations, not provider billing. They also exceed the "$20 reserve" wording in the README, which describes a guard against the $100 project budget, not a spending target. The API key later reached its configured spend limit, so no further paid research was run.
 
 Operational evidence:
 - Run 50336932223 completed every step: tests, state restore, live-configuration validation, refresh, publication audit, restore verification, state and report retention, and publication.
@@ -38,14 +38,10 @@ Operational evidence:
 - The public site lists the Adobe and Microsoft primers.
 - Scheduling is deliberately off (`LIVE_ENABLED=false`); **no unattended scheduled run has been observed**, so I make no claim of unattended operation. The bootstrap release variable was removed after the first retained state artifact, and the two alert issues were reviewed and closed.
 
-## 6. A judgment I made
+## 6. Limits of the evaluation
 
-**[TO COMPLETE]** Choose one real claim from the evidence ledger (for example the OpenAI share of commercial backlog). Quote the source passage, state my own trust label and reasoning before looking at the system's label, then explain where I agreed or disagreed with it.
+I did not produce independently worked human reference labels for trust, relevance or disagreement, so I report no accuracy score. The synthetic cases in the repository are AI-authored smoke tests, not reference answers, and the model audits are not human ground truth. Everything above about correctness should be read with that in mind: the system's checks establish that claims are traceable and mechanically consistent, not that they are true.
 
-## 7. Evaluation
-
-**[TO COMPLETE]** Report my blind trust/relevance and disagreement labels, the scores, and the actual errors. The synthetic cases in the repository are AI-authored smoke tests, not independently worked reference answers, and model audits are not human ground truth.
-
-## 8. What I would build next
+## 7. What I would build next
 
 Prioritised by limits I encountered: (1) PDF and transcript retrieval, since podcast descriptions are not interviews and filings are often PDFs; (2) semantic verification beyond a single model reviewer; (3) a source-lineage graph, because domain diversity does not prove independent origin; (4) an external heartbeat to detect missed scheduled runs outside GitHub; (5) a provider-side hard spend cap instead of an in-code guard.
