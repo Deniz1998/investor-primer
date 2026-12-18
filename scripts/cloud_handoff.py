@@ -35,6 +35,9 @@ def main():
         for required in ('final_microsoft_publication','mechanical_audit','restore_check'):
             if stages.get(required,{}).get('status') != 'passed':
                 raise RuntimeError('Local prerequisite failed: '+required+'; automatic handoff blocked')
+        audit=json.loads((data/'verification.json').read_text())
+        if audit.get('mechanical_failures') or not audit.get('publication',{}).get('validated'):
+            raise RuntimeError('Final evidence audit failed; cloud handoff blocked')
         # Research state is now frozen locally; all subsequent paid scheduled work uses cloud state.
         tag='state-bootstrap-'+str(int(time.time()))
         archive=data/'primer-state.zip'

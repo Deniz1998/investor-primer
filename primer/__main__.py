@@ -149,6 +149,8 @@ def main(argv=None):
         print(json.dumps(result, indent=2, ensure_ascii=False))
         if result.get("passed") is False or result.get("status") == "degraded" or result.get("failures"):
             return 1
+        if args.command == 'audit' and (result.get('mechanical_failures') or not result.get('publication',{}).get('validated')):
+            return 1
         return 0
     except Exception as exc:
         print(json.dumps({"error": str(exc)}, indent=2), file=sys.stderr)

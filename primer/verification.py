@@ -48,7 +48,7 @@ def audit(root, company):
 def human_packet(root, company):
     store = Store(root)
     try:
-        claims = [c for c in store.evidence(company) if not c['superseded']]
+        claims = [c for c in store.evidence(company) if not c['superseded'] and c['state']!='quarantined']
         # Omit model labels/rationales so the candidate can make independent judgments.
         selected, domains = [], set()
         for claim in claims:
@@ -106,7 +106,7 @@ def score_human_packet(root, path):
 def disagreement_packet(root, company):
     store=Store(root)
     try:
-        claims=[c for c in store.evidence(company) if c.get('value') and not c['superseded']]
+        claims=[c for c in store.evidence(company) if c.get('value') and not c['superseded'] and c['state']!='quarantined']
         groups={}
         for claim in claims:
             groups.setdefault(claim['metric'].strip().lower(),[]).append(claim)
