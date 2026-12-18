@@ -29,6 +29,10 @@ def parser():
             sub.add_argument("--deep", action="store_true", help="Question-specific discovery and diverse model-selected reading list")
     serve = commands.add_parser("serve")
     serve.add_argument("--port", type=int, default=8000)
+    panel = commands.add_parser('panel')
+    panel.add_argument('--port',type=int,default=8002)
+    panel.add_argument('--state',default=str(Path(__file__).resolve().parents[1]/'panel-state'))
+    panel.add_argument('--open',action='store_true',help='Open the private session in your default browser')
     commands.add_parser("restore-check")
     toggle = commands.add_parser("source")
     toggle.add_argument("action", choices=("disable", "enable"))
@@ -87,6 +91,10 @@ def main(argv=None):
                 pass
             finally:
                 server.server_close()
+            return 0
+        elif args.command == 'panel':
+            from .panel import serve as serve_panel
+            serve_panel(args.state,root,args.port,args.open)
             return 0
         elif args.command == "evaluate":
             result = evaluate(Path(args.cases).expanduser().resolve(), root / "evaluation.json")

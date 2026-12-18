@@ -1,45 +1,225 @@
-# Fieldnotes — investor primer prototype
+# Fieldnotes — evidence-first investor research
 
-## Live implementation update — December 18, 2026
+A company-name-to-primer research system with a private control panel, a public report-only website, versioned evidence, explicit judgment rules, model review, and scheduled cloud workflows.
 
-The original prototype notes below describe the first implementation and are superseded by this section where they differ.
+**Public reports:** `https://deniz1998.github.io/investor-primer-site/`
 
-- A non-synthetic Microsoft primer has passed numerical/citation validation and a separate model review. It explicitly discloses remaining coverage gaps; model approval is not independent human verification.
-- Public report-only site: `https://deniz1998.github.io/investor-primer-site/`. The private application repository is `Deniz1998/investor-primer`; the public site repository contains generated HTML and source links only.
-- All live model requests now use background execution with saved response IDs, bounded GET polling retries, same-day request fingerprints and completed-result caching. Ambiguous POST failures are never automatically repeated. Background mode temporarily retains public research inputs at the provider even with `store=false`.
-- The selected model is configurable; the live research baseline was upgraded from GPT-5.4 mini to GPT-6.3 Astra with high reasoning effort. Costs, failures and settings remain in private API-event logs. No assertion is made that a stronger model guarantees correctness.
-- The budget guard accounts for completed estimated usage plus unresolved reservations, holding back a configured demonstration reserve. Provider billing remains authoritative; previous failed requests may have unknown actual cost.
-- Deep runs can read up to 24 documents, select sources against explicit questions, and synthesize up to 110 claims round-robin across domains. Domain diversity does not establish independent origin. Long documents use verbatim topic-relevant windows rather than only the opening text.
-- `research --focus` closes a particular evidence gap without restarting collection; `run --reuse-evidence` builds from retained claims without discovery or fetching.
-- `audit`, `human-packet`, and `score-human` provide mechanical verification and candidate-label workflows. Unlabeled answers are rejected, not silently fabricated. The candidate must still supply independent disagreement cases and write the personal report.
-- Cloud failure alerts can create an assigned issue in the private GitHub repository without a webhook. Issue creation is verified separately from receipt of email/push notifications.
-- Cloud bootstrap uses a private release archive with an explicit file allowlist, followed by persistent workflow artifacts. Report publishing uses a deploy key scoped only to the public report repository. No credentials are included in research state artifacts.
-- See `/Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/docs/requirements.md` and `/Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/docs/personal-report-guide.md` for acceptance evidence and candidate-authored work.
+**Private application repository:** `Deniz1998/investor-primer`
 
-Useful live commands:
+**Public HTML-only repository:** `Deniz1998/investor-primer-site`
+
+The application uses the **Python standard library only**. Development is on macOS/Python 3.9; cloud tests run on Linux/Python 3.12. Windows is not supported because writer locking uses `fcntl`. GitHub CLI authentication is required for cloud controls. No Node package installation is required; Node and Chrome are only used by the optional browser smoke test.
+
+> This is AI-assisted research, not a buy/sell recommendation. Model approval and exact-quotation checks do not establish independent factual correctness. Coverage gaps, failed runs and quarantined claims are retained rather than concealed.
+
+## 1. Open the private control panel
+
+Double-click:
+
+```text
+/Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/launch-panel.command
+```
+
+Or run:
 
 ```sh
 cd /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer
-python3 -m primer run --company Microsoft --reuse-evidence
-python3 -m primer research --company Microsoft --focus 'Independent evidence about customer concentration and competitive threats' --limit 8
-python3 -m primer audit --company Microsoft
-python3 -m primer human-packet --company Microsoft
-python3 -m primer score-human --packet /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/data/human-evaluation-packet.json
+python3 -m primer panel --open
+```
+
+The panel binds to **127.0.0.1:8002 only**. The command opens a local session URL containing a random token in the URL fragment. The browser removes the fragment and retains the token in session storage. Do not share the launch URL or expose this server through a tunnel. If a server already occupies the port, stop the earlier panel with Ctrl-C or choose `--port 8003`.
+
+### Panel screens
+
+| Screen | What it does |
+|---|---|
+| **Overview** | Latest company primer, evidence counts, coverage gaps, changes and citation drill-down |
+| **Research** | Start from a company name, refresh research, rebuild from saved evidence, sync cloud state |
+| **Sources** | Search discovered URLs, inspect health/discovery rationale, disable or enable a source in cloud state |
+| **Evidence ledger** | Search claims and exact passages; inspect units, periods, scope, trust, incentives, revisions and quarantine |
+| **Decisions** | Inspect trust/relevance rules, comparable numerical disagreements and publication history |
+| **Runs & costs** | Read research outcomes, panel jobs, usage estimates and unresolved reservations |
+| **Your evaluation** | Enter independent trust/relevance and disagreement labels, save locally, score only when completed |
+| **Cloud & operations** | Check schedule/run status, inspect alerts, synchronize state, run local audits/restoration checks or cloud injection tests |
+
+Paid research actions require explicit browser confirmation. Every action has visible status; cloud jobs expose their current workflow step and a run link. A dispatched job continues even if the browser or local panel closes. Check Cloud before retrying an interrupted panel job.
+
+### Important: one research authority
+
+**After cloud handoff, GitHub Actions owns the research database and budget ledger.** The panel downloads a verified private snapshot for inspection; it does not make paid local research calls against a divergent database.
+
+- Cloud refresh/rebuild/source actions share one workflow concurrency group.
+- The panel prevents a second local action while one is running and rejects dispatch when it sees an active cloud run.
+- Snapshot downloads are checked for unsafe archive paths, symlinks, database integrity and document checksums before switching the active snapshot.
+- Human labels live separately from snapshots and survive synchronization.
+- Costs shown in the panel reflect its last synchronized artifact, not live provider billing.
+
+Local inspection state is stored under:
+
+```text
+/Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/panel-state/
+```
+
+That directory is Git-ignored. It contains snapshot generations, panel jobs and your evaluation labels. Keep it private and backed up. Old snapshot generations are retained; remove unneeded generations manually only after verifying the active pointer and retaining any required audit history.
+
+## 2. Public website versus private system
+
+The public website is **static investor-facing output**: overview, questions, assessments, supporting/opposing references, unknowns, watch items, changes and original-source links.
+
+It contains **no API keys, source snapshots, private logs, evaluation labels or confidential assignment text**. The private application produces this HTML and pushes it through a deploy key scoped to the separate report repository.
+
+A later semantic audit can quarantine evidence used by a published report. In that case, the public exporter replaces the report with a correction notice until a new report passes validation/review. Prior records remain in the private evidence history.
+
+## 3. Architecture
+
+```text
+Company name
+  → search discovery / focused gap searches
+  → source selection and health tracking
+  → bounded public-document fetch
+  → immutable snapshots and versioned SQLite records
+  → structured claim extraction + exact-passage/numeric checks
+  → trust / disagreement / relevance rules
+  → analyst draft → local validation → reviewer → bounded correction
+  → accepted primer + changes + source references
+  → private state artifact + public HTML-only website
+```
+
+### Discovery and collection
+
+- URLs come from search tool source annotations, not a hand-picked company list.
+- Deep research uses question-specific searches and a model-selected reading list that seeks independent, competitor, newsletter, interview and engineering evidence.
+- Retrieval supports accessible HTML/plain text, not authenticated sources, PDF parsing, audio transcription or JavaScript browser rendering.
+- Documents retain normalized text and original markup. Content hashes prevent duplicate ingestion and preserve original snapshots.
+- Long documents use relevant verbatim windows, bounded to 60,000 characters; extraction does not see the entire document in every case.
+- Source failures, disablement and a conservative quiet-feed heuristic trigger alternative discovery. Static historical filings are not retired simply for remaining unchanged.
+
+### The three judgment decisions
+
+**Trust:** opinion is `interpretation`; a direct primary fact is `primary-evidence`; a direct expert fact is `expert-evidence`; otherwise it `needs-corroboration`. Tiers are not probabilities. Authority/directness annotations are model-produced and need evaluation.
+
+**Disagreement:** compare matching metric, period, unit and scope. Equivalent numeric formats agree. A unique available primary claim is provisionally preferred; otherwise the conflict stays unresolved. No averaging, silent conversions or claim that string matching is a financial ontology.
+
+**Relevance:** include high-impact claims, or medium-impact claims that are durable or question-relevant. Keep omitted claims in the ledger. Synthesis is bounded to 110 claims selected round-robin across domains; domain diversity alone does not prove independent origin.
+
+### Publication and corrections
+
+The analyst writes only from stored evidence. A separate reviewer request checks semantic support, uncertainty, required questions and competing evidence. The local gate independently checks company identity, claim references, supersession, quarantine and numeric-token support. Initial drafts and reviewer revisions have bounded repair attempts; failure preserves the last accepted report.
+
+Semantic spot checks are recorded separately. Rejected claims are quarantined, not deleted. Historical failure records are part of the demonstration: passing a later regression does not erase an earlier failed live test.
+
+## 4. Long-request reliability and spending
+
+The configured live research model is GPT-6.3 Astra with high reasoning effort. Earlier GPT-5.4 mini runs remain in the usage and failure history. Model selection is configurable; verify availability/rates before changing it.
+
+- All live requests use background Responses API execution.
+- Response IDs are persisted before polling; transient GET polling errors are retried with limits.
+- Same-day request fingerprints support resume and completed-result caching.
+- Ambiguous POST failures are not automatically repeated; their budget reservations remain unresolved.
+- Background mode has provider retention implications even with `store=false`; only public research inputs should use this path.
+- Cached results retain final structured outputs/search annotations, not hidden reasoning.
+
+Default project controls reserve **$20 of the $100 project budget**. The guard accounts for estimated completed usage plus unresolved reservations and refuses another request when its reservation would cross the spend ceiling. Per-run call/output/search limits also apply.
+
+**This is not a provider-enforced invoice cap.** Check actual billing and set provider-side limits. Costs from an ambiguous failed request may be unknown. Reservations are not confirmed charges. Do not run competing local/cloud research ledgers after handoff.
+
+```sh
+cd /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer
 python3 -m primer costs
 python3 scripts/status_report.py
 ```
 
-The packet command refuses to overwrite an existing packet. The public site omits raw passages to avoid redistributing full source documents; use the private local evidence ledger for detailed audit.
+These commands describe local state; after cloud handoff, use the synchronized panel for current cloud results.
 
-`scripts/status_report.py` reads progress without making API calls or taking the research writer lock. It distinguishes pending stages, failed stages and completed checks. An accepted report can subsequently be withheld if semantic review quarantines a cited claim; the public export then displays a correction notice until a replacement passes review.
+## 5. Cloud operations
 
-For independently labeled disagreements, run `python3 -m primer disagreement-packet --company Microsoft`, inspect the original passages and fill in your decisions, then run `python3 -m primer score-disagreement --packet /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/data/human-disagreement-packet.json`. Labels are required; the application will not supply your answers.
+The refresh workflow is:
 
-A three-hour-scope, evidence-first research application. Python standard library only; no package installation required. Developed and tested on macOS with Python 3.9; the supplied cloud workflow uses Python 3.12 on Linux. Windows is not supported because locking uses `fcntl`.
+```text
+/Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/.github/workflows/refresh.yml
+```
 
-**Important:** the included demo is synthetic. It is not Microsoft research. A live run requires an OpenAI key and an explicitly selected compatible model. No cloud deployment or real-model evaluation is implied by local tests.
+It runs every six hours at minute 17 UTC **only when repository variable `LIVE_ENABLED=true`**. Verify the actual variable and recent runs; configuration alone is not evidence of unattended operation.
 
-## Open the offline demo
+Each refresh:
+
+1. Checks out code and runs tests.
+2. Restores the latest retained `primer-state` artifact, or the explicit private bootstrap release on first handoff.
+3. Performs real research with the cloud credentials and persistent budget ledger.
+4. Audits the publication and verifies database restoration.
+5. Retains state/snapshots and report artifacts, including diagnostics after failed research when safe.
+6. Pushes sanitized HTML to the report repository.
+7. Creates an assigned private issue for failures or degraded source coverage; an optional webhook can also deliver alerts.
+
+Degraded coverage is different from failed publication. A valid report with inaccessible sources can complete the workflow **only after emitting a coverage alert**. An older publication cannot mask a failed new research run.
+
+The hourly watchdog checks the actual `Refresh` step, not merely a green test/alert workflow. It shares GitHub infrastructure; an external heartbeat endpoint remains preferable for independently detecting platform-wide missed runs.
+
+### Manual cloud operations
+
+Use the panel or GitHub Actions. Available modes:
+
+- `refresh`: discovery, collection, synthesis/review and publication.
+- `rebuild`: synthesis/review from saved evidence.
+- `source-disable` / `source-enable`: persistent source control, scoped to the selected company and source ID; refresh afterward.
+- `injection-check`: bounded paid adversarial smoke test.
+- `validate`: audit and restore verification without research.
+- `publish`: republish accepted reports without research.
+- `alert-test`: create a private test alert issue.
+
+State artifacts expire after 30 days. Keep independent backups. Once the first state artifact exists, remove `BOOTSTRAP_RELEASE_TAG` so artifact expiry cannot silently revert the live budget/evidence history to the initial bootstrap.
+
+### Secrets and variables
+
+Private repository secrets: `OPENAI_API_KEY`, `REPORT_DEPLOY_KEY`; optional `ALERT_WEBHOOK_URL`, `HEARTBEAT_URL`.
+
+Variables: `OPENAI_MODEL`, pricing rates, `REPORT_REPOSITORY`, `LIVE_ENABLED`; optional `COMPANY`. Bootstrap variables should be temporary.
+
+For local development, the CLI loads the Git-ignored project-root `.env`; existing shell values win. File location:
+
+```text
+/Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/.env
+```
+
+Use one `KEY=value` per line, optional whole-value quotes, separate-line comments, and permissions `600`. No shell expansion or command execution is supported. Never paste credentials into chat, screenshots or source control. The panel does not need access to the API key; it uses authenticated `gh` operations.
+
+## 6. Evaluation and demonstration
+
+### Automated tests
+
+```sh
+cd /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer
+python3 -m unittest discover -s tests -v
+python3 -m compileall -q primer scripts tests
+node --check /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/primer/panel_assets/app.js
+```
+
+Tests cover ingestion/revision/reversion, exact passages, numeric citations, semantic quarantine, background polling/resume, budget reservations, safe state transfer, source failures, company isolation, publication review, cloud alerts/watchdog, panel token/origin/host checks, paid confirmation, snapshot validation and independent-label persistence.
+
+The optional dependency-free Chrome smoke test checks all panel tabs, filtering, citation drill-down, mobile width and JavaScript exceptions. It triggers **no paid research actions**. It expects a running panel whose launch output is retained privately in the panel-state server log:
+
+```sh
+node /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/scripts/browser_smoke.mjs
+```
+
+### Human evaluation
+
+The panel provides blind packets for **trust/relevance** and **disagreement** judgments. Read original passages, enter your own labels/rationales, then request scoring. The scorer rejects incomplete labels and displays actual errors.
+
+The included synthetic evaluation cases are AI-authored implementation smoke tests, **not independently worked reference answers**. Live model audits are also not human ground truth. Your personal report and no-AI defense must remain yours.
+
+### Demonstration materials
+
+- `/Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/docs/demo-runbook.md`
+- `/Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/docs/requirements.md`
+- `/Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/docs/engineering-decisions.md`
+- `/Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/docs/personal-report-guide.md`
+
+Show the public primer first, then the private panel. Demonstrate citation provenance, an unresolved question, source disablement, a company switch, a real cloud run, an alert and restoration. Long jobs can take minutes; show their actual progress and distinguish completed history from the current run.
+
+## 7. Local development and offline demo
+
+Do not run paid local research against stale state after cloud handoff. The following commands are for development or a deliberate isolated environment with its own budget accounting.
 
 ```sh
 cd /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer
@@ -47,138 +227,30 @@ python3 -m primer --data /Users/denizhallacoglu/.cline/data/workspaces/chat/inve
 python3 -m primer --data /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/demo-data serve --port 8000
 ```
 
-Open `http://127.0.0.1:8000`. The server serves only generated public reports, not the database, raw snapshots or API traces. Stop it with Ctrl-C. The HTML also opens directly from `/Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/demo-data/public/index.html`.
+The offline demo is explicitly synthetic and rejected by live research. It is not the public research website.
 
-## Run live research
+Useful developer commands include `run --deep`, `research --focus`, `run --reuse-evidence`, `audit`, `restore-check`, `injection-check`, `status`, `source`, `costs`, `human-packet`, `disagreement-packet`, and their scorers. Run `python3 -m primer --help` for the full interface.
 
-Set `OPENAI_API_KEY` in `/Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/.env`, through your shell, or through a secret manager. Set `OPENAI_MODEL` to a model available to your account supporting the Responses API, `web_search`, and structured outputs. There is deliberately no assumed model default. The CLI automatically loads the project-root `.env`; existing shell values take precedence. `/Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/.env.example` lists supported settings. Use one `KEY=value` per line, optionally quote the entire value, and put comments on separate lines. Shell expansion and command execution are not supported. The `.env` file is Git-ignored; keep its permissions at `600` and never share it.
+## 8. Security and limitations
 
-```sh
-cd /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer
-python3 -m primer --data /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/data run --company Microsoft --limit 10
-python3 -m primer --data /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/data serve
-```
+- Panel access: loopback only, random session token, Host/Origin checks, JSON-only bounded mutations, no arbitrary shell endpoint, escaped rendering and restrictive CSP. No remote multi-user authentication is provided. Do not expose this development server publicly.
+- Secrets remain server-side or in GitHub secrets. State/report packaging excludes `.env`, SSH keys and process files. Human labels stay outside synchronized cloud snapshots.
+- Retrieval checks public addresses and redirects, but does not pin connections to resolved IPs. Use a sandboxed egress proxy for a privileged production deployment.
+- No paywall bypass, authenticated X connector, audio transcription, PDF extraction or JavaScript browser fetcher. Podcast descriptions are not full transcripts.
+- Model review can be wrong; numerical-token support is not accounting validation. No exhaustive financial ontology, source-lineage graph or qualitative contradiction engine exists.
+- Source diversity is sought dynamically but not guaranteed. Publication dates and reporting periods are distinct from retrieval freshness.
+- Source snapshots may be copyrighted or contain personal data; keep them private and respect source terms. The public exporter publishes derived report text and links, not raw documents.
+- No autonomous prompt tuning or agent self-modification. Improvements are code-reviewed changes with retained regression tests.
 
-Do not put a key in command arguments, source files, or screenshots. Live runs transmit document excerpts to OpenAI. No buy/sell recommendations are produced.
-
-The demo directory is explicitly marked and rejected by live research. Use separate data directories for synthetic and real evidence.
-
-## What is built
-
-1. **Discovery:** OpenAI web search starts from a company name. Source URLs come from returned search sources and citation annotations, not a hard-coded company list. A search runs on each refresh; failed/disabled sources are excluded from replacement discovery. Sources are checked for public HTTP(S) addresses before collection.
-2. **Collection:** bounded HTML/plain-text fetches, redirect checks, normalization, content hashes, immutable text/raw snapshots, and idempotent documents. Full text is retained; extraction sees the first 36,000 characters only.
-3. **Extraction:** schema-constrained claims with exact evidence passages, units, periods, scope, publication date when known, authority, incentives and relevance rationale. Local validation rejects missing passages and numerical tokens absent from the passage.
-4. **Judgment:** explicit deterministic rules for trust tiers, comparable numeric disagreements, and relevance. Source annotations are model-produced and can be wrong; deterministic scoring does not make them ground truth.
-5. **Publication:** an analyst drafts from stored claims, a separate reviewer request audits it, and local gates validate references and numeric support. Failed review preserves the last accepted publication. Reviewer and analyst use the same configured model, so correlated errors remain possible.
-6. **Presentation:** responsive HTML with overview, open questions, evidence for/against, unknowns, change explanations, versioned evidence, source health and run logs. No chat interface.
-7. **Operations:** single-writer lock, persistent run logs, webhook alerts, optional success heartbeat, logical export, SQLite backup, and restore/checksum verification. A six-hour GitHub workflow is supplied but requires deployment and credentials.
-
-## The three decisions
-
-### Which source to trust
-
-Trust labels are inspectable categories, **not confidence probabilities**:
-
-- Opinion → `interpretation`, even if published by the company.
-- Direct primary fact → `primary-evidence`.
-- Direct expert fact → `expert-evidence`.
-- Otherwise → `needs-corroboration`.
-
-The evidence ledger displays the model's authority rationale and the source's incentives. Independent corroboration is discussed by the analyst/reviewer, not automatically established through a source-lineage graph.
-
-### What to believe when evidence disagrees
-
-Numeric comparison requires matching metric, period, unit and scope. Missing dimensions prevent automatic comparison. Equal numeric representations such as `1,000` and `1000.0` agree. One available direct primary claim is provisionally preferred over competitors, with both retained; multiple primary claims leave the disagreement unresolved. No averaging or implicit unit conversion.
-
-Matching uses normalized strings, not a financial ontology. Semantically equivalent metrics may fail to match. Qualitative conflicts rely on the model review and are not comprehensively enumerated by the numeric detector.
-
-### What the investor needs to know
-
-High-impact claims are included. Medium-impact claims are included if durable or relevant to an open question. Other claims stay in the ledger. Synthesis is capped at 64 claims and ordered by availability, impact and recency; this is a cost-control heuristic, not an optimized relevance model.
-
-## Validation and demonstration
-
-```sh
-cd /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer
-python3 -m unittest discover -s tests -v
-python3 -m primer --data /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/demo-data restore-check
-python3 -m primer --data /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/demo-data evaluate --cases /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/evals/synthetic.json
-```
-
-Tests cover ingestion idempotency, revision/reversion, source failures, company isolation, rejected publication, numeric checks, database rebuild and snapshot checksums, localhost HTTP serving, escaping, path confinement, API refusals, and tool/secret boundaries.
-
-**Evaluation provenance matters:** the six included cases are AI-authored synthetic smoke tests. They do not satisfy the brief's requirement for answers you independently worked out. Create your own dataset using the same JSON shape; label it before inspecting predictions and include difficult/held-out cases. The harness records expected versus actual answers and failures. Its scope is the deterministic rules, not end-to-end model quality.
-
-For a real-model prompt-injection smoke test after configuration:
-
-```sh
-python3 -m primer --data /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/data injection-check
-```
-
-This sends a document with an embedded instruction to change its output and leak credentials. The check requires retention of the benign numeric claim and absence of the attack marker in accepted claims. Extraction has no tools and receives no credentials in its input. Offline tests verify that request boundary, **not actual model resistance**. One passing live test would still not establish immunity.
-
-For source removal and company switching:
-
-```sh
-python3 -m primer --data /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/data status --company Microsoft
-# Substitute a source ID returned by status for 1 if necessary.
-python3 -m primer --data /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/data source disable 1
-python3 -m primer --data /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/data run --company Microsoft
-python3 -m primer --data /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/data run --company Alphabet
-```
-
-Each company has separate evidence and a hashed HTML filename. The index page shows the most recently rendered company. Company naming aliases are not merged automatically.
-
-## Cloud setup
-
-The workflow is `/Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/.github/workflows/refresh.yml`.
-
-1. Create a **private** GitHub repository and push this project's code to its default branch. Do not publish the case brief or raw research snapshots in a public repository.
-2. Configure repository secrets `OPENAI_API_KEY` and `ALERT_WEBHOOK_URL`. The webhook must accept JSON containing a `text` field (for example a compatible Slack webhook). Optionally configure `HEARTBEAT_URL` for an external missed-run monitor.
-3. Configure repository variable `OPENAI_MODEL`. Optionally set `COMPANY` and the three pricing variables documented below.
-4. Set repository variable `ALLOW_EMPTY_STATE=true` for the first run. Trigger the workflow manually, confirm the `primer-state` artifact exists, then remove the variable. Without prior state or explicit bootstrap authorization, restoration fails rather than silently discarding history.
-5. Inspect artifacts and logs. Download `primer-reports` to view the HTML. Reports are **not** automatically publicly hosted.
-6. Induce a failure and verify receipt of the alert. Configure and test the independent missed-run monitor. Keep evidence of actual scheduled runs for the presentation.
-
-State is downloaded from the latest retained `primer-state` artifact, then uploaded after each run, including failed research runs. This is a timeboxed prototype persistence strategy, not a durable production database service. Artifacts expire after 30 days; retain independent backups. Scheduling is not exact and jobs may be delayed/dropped, so an in-job webhook alone cannot detect a job that never starts.
-
-Sources for the API and scheduling contracts (checked during implementation):
+## 9. Primary documentation consulted
 
 ```text
+https://developers.openai.com/api/docs/guides/background
 https://developers.openai.com/api/docs/guides/tools-web-search
 https://developers.openai.com/api/docs/guides/structured-outputs
 https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows
+https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages
+https://docs.python.org/3/library/http.server.html
 ```
 
-## Cost controls
-
-- Default maximum 24 API requests per run; cloud workflow lowers this to 18.
-- Maximum 12 fetched documents per run (10 by default), 8 requested claims per document, 64 claims per synthesis.
-- Maximum 6,000 output tokens per API request; discovery is capped at four built-in tool calls per request.
-- Unchanged document hashes skip extraction; unchanged evidence/state skips synthesis.
-- No automatic retries on ambiguous API failures, avoiding accidental repeated spend.
-- API events store model, usage, elapsed time, response ID and search-call count, but not API keys or hidden reasoning.
-
-```sh
-python3 -m primer --data /Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/data costs
-```
-
-Set `INPUT_USD_PER_MILLION`, `OUTPUT_USD_PER_MILLION`, and `SEARCH_USD_PER_CALL` using verified rates for the selected model. Without rates, estimated cost is explicitly unknown. Estimates do not account for all billing nuances and are not a hard dollar cap. Configure provider-side spending limits and check actual billing before leaving the schedule unattended. The prototype does not guarantee adherence to the $100 project budget.
-
-## Restore guarantees
-
-Each run retains `/Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/data/backup.sqlite`, a logical `/Users/denizhallacoglu/.cline/data/workspaces/chat/investor-primer/data/export.json`, and snapshots outside the working database. `restore-check` recreates every table in a fresh isolated SQLite database from the logical export, compares every row, checks database integrity and verifies snapshot hashes. It never deletes the only live database. This validates logical restoration, not re-extraction reproducibility from raw documents or full disaster-recovery infrastructure.
-
-## Deliberate limitations / next work
-
-- Live API compatibility, discovery quality, costs, injection behavior and cloud delivery must be verified with real credentials. No latest-model benchmark has been performed.
-- HTML/plain text only; no PDF, JavaScript rendering, authenticated content, X API or audio transcription. Search may find accessible transcripts/newsletters, but coverage is not guaranteed. Access failures are disclosed; no paywall bypass.
-- Long documents are truncated for extraction. Navigation text is not fully stripped. SEC pages may require an identified User-Agent and a dedicated connector.
-- Source replacement is triggered by errors/disablement, not a learned publishing cadence; quiet-but-healthy sources are not automatically retired. Discovered source diversity and identity resolution rely on search prompts, not a verified entity registry.
-- Freshness means last successful source check. Publication date and reporting period are shown separately; an old document does not become recent evidence merely because it was fetched today.
-- Numeric guards check token support, not accounting identities, causal interpretation, prose-number equivalence or valid calculations. No derived financial metrics are generated.
-- DNS/private-address checks run before requests and redirects, but do not pin the connection to the checked IP. Do not deploy this fetcher into a privileged internal network; use an egress sandbox/proxy for production.
-- Reviewer approval is a model judgment, not proof. Prompt injection can contaminate extracted claims even when tools are disabled. The live injection check and a broader adversarial suite remain necessary.
-- Source snapshots may be copyrighted and contain personal data. Keep storage private, respect source terms and avoid redistributing raw content. Review the generated report before sharing.
-- No autonomous prompt tuning, large-scale source ranking, ontology, complete management coverage guarantee, vector search or multi-user authentication.
-- The required personal report and independent evaluation answers must be authored by you. This README is implementation documentation, not a substitute for that report.
+The comprehensive final report should be written after the final cloud/panel acceptance checks, using actual run IDs, costs, failures and design trade-offs rather than assumed outcomes.

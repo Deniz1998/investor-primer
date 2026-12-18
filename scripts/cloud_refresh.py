@@ -10,8 +10,25 @@ from pathlib import Path
 def main():
     root=Path(os.environ['GITHUB_WORKSPACE'])
     company=os.environ.get('COMPANY','Microsoft')
-    process=subprocess.run([sys.executable,'-m','primer','--data',str(root/'data'),
-                            'run','--company',company,'--limit','8'],cwd=root)
+    operation=os.environ.get('OPERATION','refresh')
+    base=[sys.executable,'-m','primer','--data',str(root/'data')]
+    if operation in ('source-disable','source-enable'):
+        identity=int(os.environ.get('SOURCE_ID','0'))
+        with sqlite3.connect(str(root/'data'/'evidence.sqlite')) as db:
+            row=db.execute('SELECT company FROM sources WHERE id=?',(identity,)).fetchone()
+        if not row or row[0]!=company:
+            raise ValueError('Source does not belong to the selected company')
+        subprocess.run(base+['source',operation.split('-')[1],str(identity)],cwd=root,check=True)
+        return
+    if operation=='injection-check':
+        subprocess.run(base+['injection-check'],cwd=root,check=True)
+        return
+    if operation not in ('refresh','rebuild'):
+        raise ValueError('Unsupported cloud operation')
+    command=base+['run','--company',company,'--limit','8']
+    if operation=='rebuild':
+        command.append('--reuse-evidence')
+    process=subprocess.run(command,cwd=root)
     database=root/'data'/'evidence.sqlite'
     if not database.exists():
         raise RuntimeError('Research did not create or restore a database')

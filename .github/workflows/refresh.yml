@@ -1,4 +1,5 @@
 name: Refresh investor primer
+run-name: ${{ inputs.mode || 'refresh' }} / ${{ inputs.company || vars.COMPANY || 'Microsoft' }}
 
 on:
   workflow_dispatch:
@@ -18,6 +19,15 @@ on:
           - validate
           - alert-test
           - publish
+          - rebuild
+          - source-disable
+          - source-enable
+          - injection-check
+      source_id:
+        description: Source ID for source actions
+        required: false
+        default: ''
+        type: string
   schedule:
     - cron: '17 */6 * * *'
 
@@ -57,6 +67,8 @@ jobs:
       ALLOW_EMPTY_STATE: ${{ vars.ALLOW_EMPTY_STATE }}
       BOOTSTRAP_RELEASE_TAG: ${{ vars.BOOTSTRAP_RELEASE_TAG }}
       REPORT_REPOSITORY: ${{ vars.REPORT_REPOSITORY }}
+      OPERATION: ${{ inputs.mode || 'refresh' }}
+      SOURCE_ID: ${{ inputs.source_id }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -86,7 +98,7 @@ jobs:
           ALERT_MODE: test
         run: python scripts/cloud_alert.py
       - name: Audit publication
-        if: inputs.mode != 'alert-test'
+        if: inputs.mode != 'alert-test' && inputs.mode != 'source-disable' && inputs.mode != 'source-enable' && inputs.mode != 'injection-check'
         run: python -m primer --data "$GITHUB_WORKSPACE/data" audit --company "$COMPANY"
       - name: Verify restore
         if: always()
@@ -117,7 +129,7 @@ jobs:
           retention-days: 30
           if-no-files-found: warn
       - name: Publish sanitized reports
-        if: always() && inputs.mode != 'alert-test' && vars.REPORT_REPOSITORY != '' && hashFiles('data/evidence.sqlite') != ''
+        if: always() && inputs.mode != 'alert-test' && inputs.mode != 'source-disable' && inputs.mode != 'source-enable' && inputs.mode != 'injection-check' && vars.REPORT_REPOSITORY != '' && hashFiles('data/evidence.sqlite') != ''
         env:
           REPORT_DEPLOY_KEY: ${{ secrets.REPORT_DEPLOY_KEY }}
         run: python scripts/publish_site.py

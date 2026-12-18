@@ -14,6 +14,8 @@ def last_research_success(repository):
     for run in runs:
         if run['status']!='completed':
             continue
+        if ' / ' in run.get('display_title','') and not run['display_title'].startswith('refresh /'):
+            continue
         jobs=api('repos/'+repository+'/actions/runs/'+str(run['id'])+'/jobs')['jobs']
         for job in jobs:
             for step in job.get('steps',[]):
