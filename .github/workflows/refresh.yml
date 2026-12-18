@@ -76,7 +76,9 @@ jobs:
           python -c 'import os; required=("OPENAI_API_KEY","OPENAI_MODEL"); missing=[k for k in required if not os.getenv(k)]; assert not missing, "Missing configuration: " + ", ".join(missing)'
       - name: Refresh
         if: inputs.mode != 'validate' && inputs.mode != 'alert-test' && inputs.mode != 'publish'
-        run: python -m primer --data "$GITHUB_WORKSPACE/data" run --company "$COMPANY" --limit 8
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/cloud_refresh.py
       - name: Alert delivery test
         if: inputs.mode == 'alert-test'
         env:

@@ -6,9 +6,25 @@ from pathlib import Path
 from primer.demo import fixture_claim
 from primer.pipeline import canonical_url, extract, source_priority
 from primer.models import validate_primer
+from primer.network import SafeRedirect
+import urllib.request
+import urllib.error
+from unittest.mock import patch
 
 
 class LiveRegressionTests(unittest.TestCase):
+    def test_308_get_uses_existing_validated_redirect_path(self):
+        handler=SafeRedirect()
+        request=urllib.request.Request('https://example.com/a')
+        with patch.object(handler, 'http_error_302', return_value='redirected') as redirected:
+            self.assertEqual(handler.http_error_308(request,None,308,'Moved',{}),'redirected')
+        self.assertEqual(redirected.call_args.args[2],301)
+
+    def test_308_does_not_replay_webhook_post(self):
+        request=urllib.request.Request('https://example.com/webhook',data=b'{}')
+        with self.assertRaises(urllib.error.HTTPError):
+            SafeRedirect().http_error_308(request,None,308,'Moved',{})
+
     def test_citation_ids_not_financial_numbers(self):
         claim = {**fixture_claim(), 'id': 91}
         primer = {'company': 'Test', 'identity': 'Test', 'overview': 'Cloud revenue was 42 billion [91].',

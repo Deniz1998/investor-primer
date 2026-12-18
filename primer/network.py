@@ -23,6 +23,11 @@ def public_url(url):
 
 
 class SafeRedirect(urllib.request.HTTPRedirectHandler):
+    def http_error_308(self, req, fp, code, msg, headers):
+        if req.get_method() not in ('GET', 'HEAD'):
+            raise urllib.error.HTTPError(req.full_url, code, 'Refusing to replay a side-effecting request', headers, fp)
+        return self.http_error_302(req, fp, 301, msg, headers)
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         public_url(newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
