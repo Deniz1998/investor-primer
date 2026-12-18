@@ -210,6 +210,7 @@ def run(company, root, limit=10, client=None, fetcher=fetch_document, reuse_evid
                 raise ValueError("Demo data cannot be used for live research; select a separate data directory")
             client = client or OpenAIClient(root)
             blocked = [s["url"] for s in store.sources(company) if source_health(s)["replace"]]
+            initially_blocked = set(blocked)
             detail["source_health"] = [{"id": s["id"], **source_health(s)} for s in store.sources(company)
                                       if source_health(s)["replace"]]
             questions = MICROSOFT_QUESTIONS if company.casefold() in ("microsoft", "microsoft corporation", "msft") else GENERIC_QUESTIONS
@@ -286,7 +287,7 @@ def run(company, root, limit=10, client=None, fetcher=fetch_document, reuse_evid
 
             if not reuse_evidence:
                 ingest()
-            if blocked and not reuse_evidence:
+            if blocked and not reuse_evidence and (set(blocked)-initially_blocked or not detail.get('discovered')):
                 try:
                     discover()
                     # Replacement ingestion still respects the run's document cap.
